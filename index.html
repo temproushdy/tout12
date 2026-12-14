@@ -49,7 +49,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
       <rect x="138" y="108" width="12" height="50" rx="5" fill="#fff"/>
     </svg>
     <h1>Thinking chair</h1>
-    <p>Open this page on two phones. Pick a job for each one.</p>
+    <p>Open this page on two phones. Pick a job for each one.</p><p style="font-size:12px;opacity:.8;margin:-14px 0 18px">Version 7</p>
     <div class="modes">
       <button id="goControl"><span class="ic" style="background:#2c7be5">⏱</span><span><b>Parent remote</b><span>Set the time, start, pause, add minutes</span></span></button>
       <button id="goDisplay"><span class="ic" style="background:#2fb36b">◉</span><span><b>Child display</b><span>Stand this phone in front of the child</span></span></button>
@@ -320,10 +320,10 @@ async function verifyCode(c){
       return want===c?true:'Wrong code. Check the child\'s phone.'}catch(e){return 'Could not check the code. Try again.'}
   }
   started=true;
-  try{await loadPeerLib()}catch(e){return 'No internet.'}
+  try{await loadMqtt()}catch(e){return 'No internet.'}
   $('pairIn').value=c;
-  return await new Promise(res=>{verifyCb=ok=>res(ok);pairNow();
-    setTimeout(()=>{if(verifyCb){verifyCb=null;res("Code didn't work. Make sure the child's phone is open on Child display.")}},12000)});
+  return await new Promise(res=>{verifyCb=ok=>res(ok===true?true:ok);pairNow();
+    setTimeout(()=>{if(verifyCb){verifyCb=null;res(mqUp?"No child's phone found with that code. Check the code, and keep the child's phone open on Child display.":"Can't reach the internet relay. Check the internet on this phone.")}},25000)});
 }
 $('pinPad').onclick=async e=>{
   const b=e.target.closest('button');if(!b||pinBusy)return;const k=b.dataset.k;
@@ -343,7 +343,7 @@ document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>show(null));
 window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);show(h==='control'||h==='display'?h:null)});
 
 // ---------- connection ----------
-// Inside Claude: shared database. On your own website (GitHub Pages): direct phone-to-phone link with a 4-digit code.
+// Inside Claude: shared database. On your own website (GitHub Pages): a message relay, found with the 6-digit code.
 const IN_CLAUDE=!!(window.claude&&typeof window.claude.use==='function')||/claude/i.test(location.hostname);
 document.body.classList.add(IN_CLAUDE?'inclaude':'standalone');
 let db=null,stateDoc=null,dispDoc=null,ready=false,writing=false,pending=false,lastDisp=0,lastState=0,addSeq=0,lastAddSeq=null,buzzSeq=0,started=false;
@@ -378,7 +378,7 @@ function setLink(on,t){
   if(role==='control')$('cLink').textContent=t;else $('dLink').textContent=(!on&&code)?t+' · code '+code:t;
 }
 function linkStatus(){
-  if(role==='control')setLink(Date.now()-lastDisp<20000,Date.now()-lastDisp<20000?'Display connected':(IN_CLAUDE?'Looking for display…':'Not paired'));
+  if(role==='control')setLink(Date.now()-lastDisp<20000,Date.now()-lastDisp<20000?'Display connected':(IN_CLAUDE?'Looking for display…':(paired?'Display not responding…':'Not paired')));
   else if(role==='display'){const on=IN_CLAUDE?lastState>0:Date.now()-lastState<20000;setLink(on,on?'Ready':'Getting ready…');$('dStatus').style.opacity=on?'0':'1'}
 }
 async function broadcast(){
@@ -396,63 +396,87 @@ async function heartbeat(){
   if(!IN_CLAUDE)return peerSend({type:'beat'});
   if(!dispDoc||hbBusy)return;hbBusy=true;try{await dispDoc.set({seen:Date.now()})}catch(e){}hbBusy=false}
 
-// ---------- phone-to-phone link (GitHub version) ----------
-let peer=null,conns=[],code='',paired=false,retryT=0,verifyCb=null;
+// ---------- GitHub version link ----------
+// Timer data goes through a public message relay (MQTT over secure websocket), which works on any Wi-Fi or mobile data.
+// The topic name is a hash of the 6-digit code, so only phones that know the code can find each other.
+// The camera still uses a direct phone-to-phone video link (PeerJS).
+let peer=null,code='',paired=false,verifyCb=null,mq=null,topic='',mqUp=false,ctlAdopted=false;
+const PFX='thinkingchair-v1-';
 function makeCode(){
   try{code=localStorage.getItem('tc_code6')||''}catch(e){}
   if(!/^\d{6}$/.test(code)){const a=new Uint32Array(1);crypto.getRandomValues(a);code=String(100000+a[0]%900000);try{localStorage.setItem('tc_code6',code)}catch(e){}}
   document.querySelectorAll('.pairCode').forEach(e=>e.textContent=code);
 }
-const PFX='thinkingchair-v1-';
-function loadPeerLib(){return new Promise((ok,no)=>{if(window.Peer)return ok();const sc=document.createElement('script');sc.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)})}
+const BROKERS=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081'];
+function loadLib(name,url){return new Promise((ok,no)=>{if(window[name])return ok();const sc=document.createElement('script');sc.src=url;sc.onload=()=>window[name]?ok():no();sc.onerror=no;document.head.appendChild(sc)})}
+const loadPeerLib=()=>loadLib('Peer','https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js').catch(()=>loadLib('Peer','https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'));
+const loadMqtt=()=>loadLib('mqtt','https://unpkg.com/mqtt@5.14.1/dist/mqtt.min.js').catch(()=>loadLib('mqtt','https://cdn.jsdelivr.net/npm/mqtt@5.14.1/dist/mqtt.min.js'));
+async function topicFor(c){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('thinking-chair-7|'+c));return 'tchair7/'+[...new Uint8Array(h)].slice(0,12).map(x=>x.toString(16).padStart(2,'0')).join('')}
+let brokerIx=0;
+async function mqttStart(){
+  try{mq&&mq.end(true)}catch(e){}
+  topic=await topicFor(code);
+  const url=window.__BROKER||BROKERS[brokerIx%BROKERS.length];
+  const isDisp=role==='display';
+  mq=mqtt.connect(url,{clientId:'tc'+Math.random().toString(16).slice(2,10),keepalive:20,reconnectPeriod:3000,connectTimeout:8000,clean:true,
+    will:isDisp?{topic:topic+'/disp',payload:JSON.stringify({online:false}),retain:true,qos:1}:undefined});
+  let gotUp=false;
+  const failT=setTimeout(()=>{if(!gotUp){brokerIx++;mqttStart()}},10000); // try the next relay
+  mq.on('connect',()=>{
+    gotUp=true;clearTimeout(failT);mqUp=true;
+    if(isDisp){
+      mq.subscribe([topic+'/state',topic+'/cmd'],{qos:1});
+      mq.publish(topic+'/disp',JSON.stringify({online:true,at:Date.now()}),{retain:true,qos:1});
+    } else {
+      mq.subscribe([topic+'/state',topic+'/disp',topic+'/beat',topic+'/torch'],{qos:1});
+    }
+    linkStatus();
+  });
+  mq.on('close',()=>{mqUp=false;linkStatus()});
+  mq.on('error',()=>{});
+  mq.on('message',(t,buf)=>{
+    let d;try{d=JSON.parse(buf.toString())}catch(e){return}
+    const k=t.slice(topic.length+1);
+    if(isDisp){
+      if(k==='state'&&d&&d.status){lastState=Date.now();applyRemote(d);linkStatus()}
+    } else {
+      if(k==='state'&&!ctlAdopted){ctlAdopted=true;if(d&&d.status&&d.status!=='idle'&&(S.status==='idle'||S.status==='done')){adopt(d);renderControl()}}
+      if(k==='disp'){
+        if(d.online){lastDisp=Date.now();paired=true;if(verifyCb){verifyCb(true);verifyCb=null}$('pairMsg').textContent='Paired with the child\'s phone.';ctlAdopted=true;setTimeout(broadcast,1500)}
+        else{$('pairMsg').textContent='The child\'s phone is closed or offline.'}
+      }
+      if(k==='beat'){lastDisp=Date.now();if(!paired){paired=true;if(verifyCb){verifyCb(true);verifyCb=null}}}
+      if(k==='torch')$('torchMsg').textContent=d.ok?'Flashlight is on.':'This phone\'s browser can\'t control the flashlight (works on Android Chrome).';
+      linkStatus();renderControl();
+    }
+  });
+}
+function mqSend(sub,obj,retain){if(mq&&mqUp)try{mq.publish(topic+'/'+sub,JSON.stringify(obj),{qos:1,retain:!!retain})}catch(e){}}
 async function connectPeer(){
   ready=true;
   if(role==='display'){
     makeCode();
-  }
-  try{await loadPeerLib()}catch(e){setLink(false,'No internet');started=false;return}
-  if(role==='display'){
-    startDisplayPeer();
-  } else {
+    try{await loadMqtt()}catch(e){setLink(false,'No internet');started=false;return}
+    mqttStart();
+    loadPeerLib().then(startDisplayPeer).catch(()=>{}); // only for the camera
   }
 }
 function startDisplayPeer(){
   try{peer&&peer.destroy()}catch(e){}
   peer=new Peer(PFX+code);
-  peer.on('connection',c=>{
-    conns.push(c);
-    c.on('open',()=>{c.send({type:'hello',s:S.status==='idle'?null:{...S,remaining:left(),savedAt:Date.now(),addSeq:lastAddSeq||0,buzzSeq:lastBuzz||0}})});
-    c.on('data',d=>{if(!d)return;lastState=Date.now();if(d.type==='state'&&d.s)applyRemote(d.s);linkStatus()});
-    c.on('close',()=>{conns=conns.filter(x=>x!==c)});
-  });
   peer.on('call',call=>answerCall(call));
   peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
-  peer.on('error',e=>{if(e&&(e.type==='unavailable-id'||e.type==='network'||e.type==='server-error')){clearTimeout(retryT);retryT=setTimeout(startDisplayPeer,4000)}});
+  peer.on('error',e=>{if(e&&(e.type==='unavailable-id'||e.type==='network'||e.type==='server-error'))setTimeout(startDisplayPeer,5000)});
 }
 function pairNow(){
   const c=$('pairIn').value.trim();if(!/^\d{6}$/.test(c))return;
-  clearTimeout(retryT);try{conns.forEach(x=>x.close())}catch(e){}conns=[];paired=false;code=c;
-  $('pairMsg').textContent='Connecting…';
-  const go=()=>{
-    if(!peer||peer.destroyed){peer=new Peer();peer.on('error',()=>{});peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}})}
-    const open=()=>{
-      const c2=peer.connect(PFX+code,{reliable:true});
-      c2.on('open',()=>{conns=[c2];paired=false});
-      c2.on('data',d=>{
-        if(!d)return;lastDisp=Date.now();
-        if(d.type==='hello'){paired=true;if(verifyCb){verifyCb(true);verifyCb=null}if(d.s&&(S.status==='idle'||S.status==='done'))adopt(d.s);$('pairMsg').textContent='Paired with display '+code;broadcast()}
-        if(d.type==='torch')$('torchMsg').textContent=d.ok?'Flashlight is on.':'This phone\'s browser can\'t control the flashlight (works on Android Chrome).';
-        linkStatus();renderControl();
-      });
-      c2.on('close',()=>{conns=[];paired=false;linkStatus();clearTimeout(retryT);retryT=setTimeout(go,3000)});
-      c2.on('error',()=>{});
-      clearTimeout(retryT);retryT=setTimeout(()=>{if(!paired)go()},8000);
-    };
-    peer.open?open():peer.once('open',open);
-  };
-  go();
+  code=c;paired=false;lastDisp=0;
+  loadMqtt().then(mqttStart).catch(()=>{if(verifyCb){verifyCb('No internet.');verifyCb=null}});
 }
-function peerSend(m){conns.forEach(c=>{try{c.open&&c.send(m)}catch(e){}})}
+function peerSend(m){
+  if(role==='display'){if(m.type==='beat')mqSend('beat',{at:Date.now()});else if(m.type==='torch')mqSend('torch',{ok:m.ok})}
+  else if(m.type==='state')mqSend('state',m.s,true);
+}
 
 // ---------- CONTROL ----------
 const presetList=[1,2,3,5,10];
@@ -493,9 +517,12 @@ $('buzzBtn').onclick=()=>{buzzSeq++;push()};
 $('torchOn').onchange=()=>{S.torch=$('torchOn').checked;$('torchMsg').textContent=S.torch?'Turning on…':'Flashlight works on Android Chrome only. It turns off while you watch the camera.';push()};
 // watch the child's camera
 let call=null;
-$('camBtn').onclick=()=>{
+$('camBtn').onclick=async()=>{
   if(call){try{call.close()}catch(e){}call=null;camOff();return}
-  if(!peer||!paired){$('torchMsg').textContent='Pair with the child\'s phone first.';return}
+  if(!paired){$('torchMsg').textContent='Pair with the child\'s phone first.';return}
+  if(!peer||peer.destroyed){$('camBtn').textContent='Connecting…';try{await loadPeerLib()}catch(e){$('camBtn').textContent='Watch child';return}
+    peer=new Peer();peer.on('error',er=>{$('torchMsg').textContent='Camera link failed ('+(er&&er.type||'error')+'). Try again, or put both phones on the same Wi-Fi.';call=null;camOff()});
+    await new Promise(r=>{peer.open?r():peer.once('open',r);setTimeout(r,8000)})}
   const cv=document.createElement('canvas');cv.width=cv.height=2;cv.getContext('2d').fillRect(0,0,2,2);
   const dummy=cv.captureStream?cv.captureStream(1):new MediaStream();
   call=peer.call(PFX+code,dummy);
