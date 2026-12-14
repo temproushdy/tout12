@@ -49,7 +49,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
       <rect x="138" y="108" width="12" height="50" rx="5" fill="#fff"/>
     </svg>
     <h1>Thinking chair</h1>
-    <p>Open this page on two phones. Pick a job for each one.</p><p style="font-size:12px;opacity:.8;margin:-14px 0 18px">Version 7</p>
+    <p>Open this page on two phones. Pick a job for each one.</p><p style="font-size:12px;opacity:.8;margin:-14px 0 18px">Version 8</p>
     <div class="modes">
       <button id="goControl"><span class="ic" style="background:#2c7be5">⏱</span><span><b>Parent remote</b><span>Set the time, start, pause, add minutes</span></span></button>
       <button id="goDisplay"><span class="ic" style="background:#2fb36b">◉</span><span><b>Child display</b><span>Stand this phone in front of the child</span></span></button>
@@ -103,7 +103,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 .toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700;padding:6px 0}
 .toggle input{width:24px;height:24px;accent-color:var(--acc)}
 .note{font-size:13px;color:var(--mute)}
-#camView{width:100%;border-radius:14px;background:#000;margin-bottom:10px;aspect-ratio:3/4;object-fit:cover}
 .lv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .lv button{display:grid;justify-items:center;line-height:1.2;padding:8px 4px}
 .lv b{font-family:"Baloo 2";font-size:24px}
@@ -172,16 +171,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
     <button id="buzzBtn" class="warn" style="width:100%;margin-top:10px;font-size:18px;min-height:56px">Alarm buzz (get attention)</button>
   </div>
 
-  <div class="card sa-only">
-    <p class="label">Camera</p>
-    <video id="camView" autoplay playsinline muted hidden></video>
-    <div class="row">
-      <button id="camBtn">Watch child</button>
-      <button id="soundBtn" disabled>Sound off</button>
-    </div>
-    <label class="toggle" style="margin-top:8px">Flashlight on the child's phone<input type="checkbox" id="torchOn"></label>
-    <p class="note" id="torchMsg" style="margin:0">Flashlight works on Android Chrome only. It turns off while you watch the camera.</p>
-  </div>
+
 
   <div class="card">
     <p class="label">Figure</p>
@@ -226,7 +216,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 #flash.go{animation:fl 1.4s ease-out}
 #redflash{position:absolute;inset:0;background:#e8211b;opacity:0;pointer-events:none}
 #redflash.go{animation:fl 2.2s ease-out}
-#selfCam{position:absolute;left:10px;bottom:max(10px,env(safe-area-inset-bottom));width:72px;height:72px;border-radius:50%;object-fit:cover;transform:scaleX(-1);border:3px solid rgba(255,255,255,.8);opacity:.85}
 @keyframes fl{0%,30%,60%{opacity:1}15%,45%{opacity:.1}100%{opacity:0}}
 #unlock{position:absolute;inset:0;background:rgba(29,19,0,.82);color:#fff;display:grid;place-items:center;padding:24px;z-index:5}
 #unlock button{background:#2fb36b;border:0;color:#fff;font-size:22px;padding:16px 28px;margin-top:14px}
@@ -272,7 +261,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
   <p id="dMsg"></p>
   <div id="banner">+1 minute</div>
   <div id="done" hidden><div><div class="star">★</div><h2>All done!</h2><p id="doneMsg">You can get up now.</p></div></div>
-  <div id="flash"></div><div id="redflash"></div><video id="selfCam" autoplay playsinline muted hidden></video>
+  <div id="flash"></div><div id="redflash"></div>
   <div id="unlock"><div><h2 style="font-size:32px">Child display</h2><p style="max-width:30ch;margin:8px auto 0">Tap below once so this phone can play sounds, speak and stay awake. Then stand it up facing the child.</p><p style="margin:16px 0 0">Parent code:</p><div class="pairCode" style="font-family:'Baloo 2';font-size:52px;letter-spacing:4px;line-height:1.1">······</div><button id="unlockBtn">Turn on display</button><p class="note" style="color:#ddd;margin-top:10px">Enter this code on the parent's phone.</p></div></div>
 </section>
 
@@ -347,7 +336,7 @@ window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);show(h=
 const IN_CLAUDE=!!(window.claude&&typeof window.claude.use==='function')||/claude/i.test(location.hostname);
 document.body.classList.add(IN_CLAUDE?'inclaude':'standalone');
 let db=null,stateDoc=null,dispDoc=null,ready=false,writing=false,pending=false,lastDisp=0,lastState=0,addSeq=0,lastAddSeq=null,buzzSeq=0,started=false;
-function stateObj(){return{status:S.status,total:S.total,remaining:left(),savedAt:Date.now(),kid:S.kid,msg:S.msg,speak:S.speak,flash:S.flash,lamp:S.lamp,seq:S.seq,level:S.level,gender:S.gender,phone:S.phone,addSeq,addMin:S.addMin||1,buzzSeq,torch:!!S.torch}}
+function stateObj(){return{status:S.status,total:S.total,remaining:left(),savedAt:Date.now(),kid:S.kid,msg:S.msg,speak:S.speak,flash:S.flash,lamp:S.lamp,seq:S.seq,level:S.level,gender:S.gender,phone:S.phone,addSeq,addMin:S.addMin||1,buzzSeq}}
 async function connect(){
   if(started)return;started=true;
   if(!IN_CLAUDE)return connectPeer();
@@ -399,17 +388,13 @@ async function heartbeat(){
 // ---------- GitHub version link ----------
 // Timer data goes through a public message relay (MQTT over secure websocket), which works on any Wi-Fi or mobile data.
 // The topic name is a hash of the 6-digit code, so only phones that know the code can find each other.
-// The camera still uses a direct phone-to-phone video link (PeerJS).
-let peer=null,code='',paired=false,verifyCb=null,mq=null,topic='',mqUp=false,ctlAdopted=false;
-const PFX='thinkingchair-v1-';
+let code='',paired=false,verifyCb=null,mq=null,topic='',mqUp=false,ctlAdopted=false;
 function makeCode(){
-  try{code=localStorage.getItem('tc_code6')||''}catch(e){}
-  if(!/^\d{6}$/.test(code)){const a=new Uint32Array(1);crypto.getRandomValues(a);code=String(100000+a[0]%900000);try{localStorage.setItem('tc_code6',code)}catch(e){}}
+  const a=new Uint32Array(1);crypto.getRandomValues(a);code=String(100000+a[0]%900000); // new code every time
   document.querySelectorAll('.pairCode').forEach(e=>e.textContent=code);
 }
 const BROKERS=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081'];
 function loadLib(name,url){return new Promise((ok,no)=>{if(window[name])return ok();const sc=document.createElement('script');sc.src=url;sc.onload=()=>window[name]?ok():no();sc.onerror=no;document.head.appendChild(sc)})}
-const loadPeerLib=()=>loadLib('Peer','https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js').catch(()=>loadLib('Peer','https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'));
 const loadMqtt=()=>loadLib('mqtt','https://unpkg.com/mqtt@5.14.1/dist/mqtt.min.js').catch(()=>loadLib('mqtt','https://cdn.jsdelivr.net/npm/mqtt@5.14.1/dist/mqtt.min.js'));
 async function topicFor(c){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('thinking-chair-7|'+c));return 'tchair7/'+[...new Uint8Array(h)].slice(0,12).map(x=>x.toString(16).padStart(2,'0')).join('')}
 let brokerIx=0;
@@ -428,7 +413,7 @@ async function mqttStart(){
       mq.subscribe([topic+'/state',topic+'/cmd'],{qos:1});
       mq.publish(topic+'/disp',JSON.stringify({online:true,at:Date.now()}),{retain:true,qos:1});
     } else {
-      mq.subscribe([topic+'/state',topic+'/disp',topic+'/beat',topic+'/torch'],{qos:1});
+      mq.subscribe([topic+'/state',topic+'/disp',topic+'/beat'],{qos:1});
     }
     linkStatus();
   });
@@ -446,7 +431,6 @@ async function mqttStart(){
         else{$('pairMsg').textContent='The child\'s phone is closed or offline.'}
       }
       if(k==='beat'){lastDisp=Date.now();if(!paired){paired=true;if(verifyCb){verifyCb(true);verifyCb=null}}}
-      if(k==='torch')$('torchMsg').textContent=d.ok?'Flashlight is on.':'This phone\'s browser can\'t control the flashlight (works on Android Chrome).';
       linkStatus();renderControl();
     }
   });
@@ -458,15 +442,7 @@ async function connectPeer(){
     makeCode();
     try{await loadMqtt()}catch(e){setLink(false,'No internet');started=false;return}
     mqttStart();
-    loadPeerLib().then(startDisplayPeer).catch(()=>{}); // only for the camera
   }
-}
-function startDisplayPeer(){
-  try{peer&&peer.destroy()}catch(e){}
-  peer=new Peer(PFX+code);
-  peer.on('call',call=>answerCall(call));
-  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
-  peer.on('error',e=>{if(e&&(e.type==='unavailable-id'||e.type==='network'||e.type==='server-error'))setTimeout(startDisplayPeer,5000)});
 }
 function pairNow(){
   const c=$('pairIn').value.trim();if(!/^\d{6}$/.test(c))return;
@@ -474,7 +450,7 @@ function pairNow(){
   loadMqtt().then(mqttStart).catch(()=>{if(verifyCb){verifyCb('No internet.');verifyCb=null}});
 }
 function peerSend(m){
-  if(role==='display'){if(m.type==='beat')mqSend('beat',{at:Date.now()});else if(m.type==='torch')mqSend('torch',{ok:m.ok})}
+  if(role==='display'){if(m.type==='beat')mqSend('beat',{at:Date.now()});}
   else if(m.type==='state')mqSend('state',m.s,true);
 }
 
@@ -514,24 +490,6 @@ $('phBtns').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.ph!==
 $('gBtns').onclick=e=>{const b=e.target.closest('button');if(b){S.gender=b.dataset.g;push()}};
 $('pairBtn').onclick=()=>askPin();
 $('buzzBtn').onclick=()=>{buzzSeq++;push()};
-$('torchOn').onchange=()=>{S.torch=$('torchOn').checked;$('torchMsg').textContent=S.torch?'Turning on…':'Flashlight works on Android Chrome only. It turns off while you watch the camera.';push()};
-// watch the child's camera
-let call=null;
-$('camBtn').onclick=async()=>{
-  if(call){try{call.close()}catch(e){}call=null;camOff();return}
-  if(!paired){$('torchMsg').textContent='Pair with the child\'s phone first.';return}
-  if(!peer||peer.destroyed){$('camBtn').textContent='Connecting…';try{await loadPeerLib()}catch(e){$('camBtn').textContent='Watch child';return}
-    peer=new Peer();peer.on('error',er=>{$('torchMsg').textContent='Camera link failed ('+(er&&er.type||'error')+'). Try again, or put both phones on the same Wi-Fi.';call=null;camOff()});
-    await new Promise(r=>{peer.open?r():peer.once('open',r);setTimeout(r,8000)})}
-  const cv=document.createElement('canvas');cv.width=cv.height=2;cv.getContext('2d').fillRect(0,0,2,2);
-  const dummy=cv.captureStream?cv.captureStream(1):new MediaStream();
-  call=peer.call(PFX+code,dummy);
-  $('camBtn').textContent='Connecting…';
-  call.on('stream',st=>{const v=$('camView');v.srcObject=st;v.hidden=false;v.play().catch(()=>{});$('camBtn').textContent='Stop watching';$('soundBtn').disabled=false});
-  call.on('close',()=>{call=null;camOff()});call.on('error',()=>{call=null;camOff()});
-};
-function camOff(){const v=$('camView');v.hidden=true;v.srcObject=null;v.muted=true;$('camBtn').textContent='Watch child';$('soundBtn').textContent='Sound off';$('soundBtn').disabled=true}
-$('soundBtn').onclick=()=>{const v=$('camView');v.muted=!v.muted;$('soundBtn').textContent=v.muted?'Sound off':'Sound on';v.play().catch(()=>{})};
 let noSleep=null;
 function stayAwake(){try{if(!noSleep&&window.NoSleep)noSleep=new NoSleep();noSleep&&!noSleep.isEnabled&&noSleep.enable()}catch(e){}try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}}
 $('control').addEventListener('click',()=>{if($('awakeOn').checked)stayAwake()});
@@ -557,7 +515,9 @@ readOpts();setMins(+$('mins').value);
 let unlocked=false,actx=null,lastSeq=-1,wake=null;
 $('unlockBtn').onclick=async()=>{
   unlocked=true;$('unlock').hidden=true;
-  try{actx=new (window.AudioContext||window.webkitAudioContext)();await actx.resume()}catch(e){}
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){} // iPhone: play even with the silent switch, never 'call' mode
+  try{actx=new (window.AudioContext||window.webkitAudioContext)();await actx.resume();
+    const sb=actx.createBuffer(1,1,22050),sn=actx.createBufferSource();sn.buffer=sb;sn.connect(actx.destination);sn.start(0)}catch(e){}
   try{document.documentElement.requestFullscreen&&await document.documentElement.requestFullscreen()}catch(e){}
   stayAwake();
   chime([660,880]);
@@ -574,13 +534,15 @@ async function loadClips(){
 }
 let clipSrc=null;
 function playClip(k,delay=0,force=false){
+  wakeAudio();
   if((!S.speak&&!force)||!unlocked||!actx||!clipBuf[k])return false;
   try{clipSrc&&clipSrc.stop()}catch(e){}
   const src=actx.createBufferSource(),g=actx.createGain();g.gain.value=1;src.buffer=clipBuf[k];src.connect(g).connect(actx.destination);src.start(actx.currentTime+delay);clipSrc=src;
   return true;
 }
+function wakeAudio(){try{if(actx&&actx.state!=='running')actx.resume()}catch(e){}}
 function chime(notes){
-  if(!actx)return;
+  if(!actx)return;wakeAudio();
   notes.forEach((f,i)=>{const o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime+i*.18;
     o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.35,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+.6);
     o.connect(g).connect(actx.destination);o.start(t);o.stop(t+.65)});
@@ -592,12 +554,12 @@ async function say(text){
 }
 function flash(){if(!S.flash)return;const f=$('flash');f.classList.remove('go');void f.offsetWidth;f.classList.add('go')}
 function announceAdd(m){
-  blinkTorch();
+  
   showBanner(`+${m} minute${m>1?'s':''}`);
   flash();chime([520,780,1040]);
   if(!(m===1&&playClip('added1',.6)))setTimeout(()=>say(`The time was added. ${m} more minute${m>1?'s':''}.`),500);
 }
-let prevLv=0,prevPh='',lastBuzz=0,torchWanted=false,camStream=null,camFacing='',torchOk=false,activeCall=null;
+let prevLv=0,prevPh='',lastBuzz=0;
 function longBuzz(){
   if(!playClip('alarm',0,true)&&actx){const o=actx.createOscillator(),o2=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime;
     o.type='sawtooth';o.frequency.value=140;o2.type='square';o2.frequency.value=147;
@@ -605,37 +567,7 @@ function longBuzz(){
     o.connect(g);o2.connect(g);g.connect(actx.destination);o.start(t);o2.start(t);o.stop(t+2.2);o2.stop(t+2.2)}
   try{navigator.vibrate&&navigator.vibrate([1800])}catch(e){}
   if(S.flash){const f=$('redflash');f.classList.remove('go');void f.offsetWidth;f.classList.add('go')}
-  blinkTorch();showBanner('Warning!');
-}
-// ----- camera & flashlight (GitHub version only; blocked inside Claude) -----
-async function getCam(facing){
-  if(camStream&&camFacing===facing)return camStream;
-  stopCam();
-  camStream=await navigator.mediaDevices.getUserMedia(facing==='user'?{video:{facingMode:'user'},audio:true}:{video:{facingMode:{ideal:'environment'}},audio:false});
-  camFacing=facing;
-  const v=$('selfCam');v.srcObject=camStream;v.hidden=facing!=='user';v.play().catch(()=>{});
-  return camStream;
-}
-function stopCam(){if(camStream)camStream.getTracks().forEach(t=>t.stop());camStream=null;camFacing='';torchOk=false;$('selfCam').hidden=true}
-async function setTorch(on){
-  if(activeCall)return peerSend({type:'torch',ok:false});
-  if(!on){if(camFacing==='environment'){try{await camStream.getVideoTracks()[0].applyConstraints({advanced:[{torch:false}]})}catch(e){}stopCam()}return}
-  try{
-    const st=await getCam('environment');const tr=st.getVideoTracks()[0];
-    const caps=tr.getCapabilities?tr.getCapabilities():{};
-    if(!caps.torch)throw 0;
-    await tr.applyConstraints({advanced:[{torch:true}]});torchOk=true;peerSend({type:'torch',ok:true});
-  }catch(e){torchOk=false;peerSend({type:'torch',ok:false});if(camFacing==='environment')stopCam()}
-}
-function blinkTorch(){
-  if(!torchOk||!camStream)return;const tr=camStream.getVideoTracks()[0];let n=0;
-  const iv=setInterval(()=>{n++;tr.applyConstraints({advanced:[{torch:n%2===0}]}).catch(()=>{});if(n>=6){clearInterval(iv);tr.applyConstraints({advanced:[{torch:true}]}).catch(()=>{})}},200);
-}
-async function answerCall(c){
-  try{
-    activeCall=c;const st=await getCam('user');c.answer(st);
-    c.on('close',()=>{activeCall=null;stopCam();if(torchWanted)setTorch(true)});
-  }catch(e){activeCall=null;try{c.close()}catch(_){}}
+  showBanner('Warning!');
 }
 function applyRemote(d){
   const prev=S.status;
@@ -650,7 +582,6 @@ function applyRemote(d){
   else if(lastAddSeq!==null&&prev!=='running'&&prev!=='paused'&&S.status==='running'){chime([523,659]);playClip('start',.5)||say((S.kid?S.kid+', ':'')+'thinking time has started.')}
   const first=lastAddSeq===null;lastAddSeq=as;
   const bz=+d.buzzSeq||0;if(!first&&bz>lastBuzz)longBuzz();lastBuzz=bz;
-  if(!IN_CLAUDE&&!!d.torch!==torchWanted){torchWanted=!!d.torch;setTorch(torchWanted)}
   if(!first){
     if(prevLv&&S.level!==prevLv)levelChange(S.level>prevLv);
     if(prevPh&&S.phone!==prevPh)phoneChange(S.phone);
@@ -684,7 +615,7 @@ function drawFig(){
 }
 function bump(){const f=$('kidFig');f.classList.remove('bump');void f.offsetWidth;f.classList.add('bump');setTimeout(()=>f.classList.remove('bump'),600)}
 function levelChange(up){
-  bump();flash();blinkTorch();
+  bump();flash();
   const names=['','sitting calmly','standing tall','arms up, super calm'];
   const clip=['','sit','stand','arms'][S.level];
   if(up){chime([523,659,784,1047]);showBanner('Level '+S.level+' ▲');playClip(clip,.8)||say(`Level up! Level ${S.level}. Great job staying calm.`)}
@@ -731,9 +662,9 @@ setInterval(()=>{
   if(role==='control'){
     if(S.status==='running'&&left()<=0){S.status='done';S.remaining=0;push()}
     renderControl();if(tick%4===0)linkStatus();if(!IN_CLAUDE&&tick%10===0)broadcast();
-  } else if(role==='display'){renderDisplay();if(tick%10===1)heartbeat();if(tick%4===0)linkStatus()}
+  } else if(role==='display'){renderDisplay();if(tick%20===0)wakeAudio();if(tick%10===1)heartbeat();if(tick%4===0)linkStatus()}
 },500);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&(unlocked||(role==='control'&&$('awakeOn').checked&&noSleep)))stayAwake()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wakeAudio();if(document.visibilityState==='visible'&&(unlocked||(role==='control'&&$('awakeOn').checked&&noSleep)))stayAwake()});
 
 // start
 const h=location.hash.slice(1);
