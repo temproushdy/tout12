@@ -49,7 +49,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
       <rect x="138" y="108" width="12" height="50" rx="5" fill="#fff"/>
     </svg>
     <h1>Thinking chair</h1>
-    <p>Open this page on two phones. Pick a job for each one.</p><p style="font-size:12px;opacity:.8;margin:-14px 0 18px">Version 8</p>
+    <p>Open this page on two phones. Pick a job for each one.</p><p style="font-size:12px;opacity:.8;margin:-14px 0 18px">Version 9</p>
     <div class="modes">
       <button id="goControl"><span class="ic" style="background:#2c7be5">⏱</span><span><b>Parent remote</b><span>Set the time, start, pause, add minutes</span></span></button>
       <button id="goDisplay"><span class="ic" style="background:#2fb36b">◉</span><span><b>Child display</b><span>Stand this phone in front of the child</span></span></button>
@@ -393,49 +393,59 @@ function makeCode(){
   const a=new Uint32Array(1);crypto.getRandomValues(a);code=String(100000+a[0]%900000); // new code every time
   document.querySelectorAll('.pairCode').forEach(e=>e.textContent=code);
 }
-const BROKERS=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081'];
+// Several free relays at once: both phones connect to all of them, so they meet on whichever ones each phone can reach.
+// Port 443 relays first (phone networks often block other ports).
+const BROKERS=[
+  {url:'wss://public.cloud.shiftr.io:443',username:'public',password:'public'},
+  {url:'wss://demo.tbmq.io:443/mqtt',username:'demo'},
+  {url:'wss://broker.emqx.io:8084/mqtt'},
+  {url:'wss://broker.hivemq.com:8884/mqtt'}
+];
+let mqs=[],lastApplied=0;
 function loadLib(name,url){return new Promise((ok,no)=>{if(window[name])return ok();const sc=document.createElement('script');sc.src=url;sc.onload=()=>window[name]?ok():no();sc.onerror=no;document.head.appendChild(sc)})}
 const loadMqtt=()=>loadLib('mqtt','https://unpkg.com/mqtt@5.14.1/dist/mqtt.min.js').catch(()=>loadLib('mqtt','https://cdn.jsdelivr.net/npm/mqtt@5.14.1/dist/mqtt.min.js'));
 async function topicFor(c){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('thinking-chair-7|'+c));return 'tchair7/'+[...new Uint8Array(h)].slice(0,12).map(x=>x.toString(16).padStart(2,'0')).join('')}
-let brokerIx=0;
+function upCount(){return mqs.filter(m=>m.connected).length}
 async function mqttStart(){
-  try{mq&&mq.end(true)}catch(e){}
+  mqs.forEach(m=>{try{m.end(true)}catch(e){}});mqs=[];mqUp=false;
   topic=await topicFor(code);
-  const url=window.__BROKER||BROKERS[brokerIx%BROKERS.length];
   const isDisp=role==='display';
-  mq=mqtt.connect(url,{clientId:'tc'+Math.random().toString(16).slice(2,10),keepalive:20,reconnectPeriod:3000,connectTimeout:8000,clean:true,
-    will:isDisp?{topic:topic+'/disp',payload:JSON.stringify({online:false}),retain:true,qos:1}:undefined});
-  let gotUp=false;
-  const failT=setTimeout(()=>{if(!gotUp){brokerIx++;mqttStart()}},10000); // try the next relay
-  mq.on('connect',()=>{
-    gotUp=true;clearTimeout(failT);mqUp=true;
-    if(isDisp){
-      mq.subscribe([topic+'/state',topic+'/cmd'],{qos:1});
-      mq.publish(topic+'/disp',JSON.stringify({online:true,at:Date.now()}),{retain:true,qos:1});
-    } else {
-      mq.subscribe([topic+'/state',topic+'/disp',topic+'/beat'],{qos:1});
-    }
-    linkStatus();
-  });
-  mq.on('close',()=>{mqUp=false;linkStatus()});
-  mq.on('error',()=>{});
-  mq.on('message',(t,buf)=>{
-    let d;try{d=JSON.parse(buf.toString())}catch(e){return}
-    const k=t.slice(topic.length+1);
-    if(isDisp){
-      if(k==='state'&&d&&d.status){lastState=Date.now();applyRemote(d);linkStatus()}
-    } else {
-      if(k==='state'&&!ctlAdopted){ctlAdopted=true;if(d&&d.status&&d.status!=='idle'&&(S.status==='idle'||S.status==='done')){adopt(d);renderControl()}}
-      if(k==='disp'){
-        if(d.online){lastDisp=Date.now();paired=true;if(verifyCb){verifyCb(true);verifyCb=null}$('pairMsg').textContent='Paired with the child\'s phone.';ctlAdopted=true;setTimeout(broadcast,1500)}
-        else{$('pairMsg').textContent='The child\'s phone is closed or offline.'}
-      }
-      if(k==='beat'){lastDisp=Date.now();if(!paired){paired=true;if(verifyCb){verifyCb(true);verifyCb=null}}}
-      linkStatus();renderControl();
-    }
+  const list=window.__BROKERS||BROKERS;
+  list.forEach(b=>{
+    let m;
+    try{m=mqtt.connect(b.url,{username:b.username,password:b.password,clientId:'tc'+Math.random().toString(16).slice(2,10),keepalive:20,reconnectPeriod:4000,connectTimeout:10000,clean:true,
+      will:isDisp?{topic:topic+'/disp',payload:JSON.stringify({online:false}),retain:true,qos:1}:undefined})}catch(e){return}
+    mqs.push(m);
+    m.on('connect',()=>{
+      mqUp=true;
+      if(isDisp){m.subscribe([topic+'/state'],{qos:1});m.publish(topic+'/disp',JSON.stringify({online:true,at:Date.now()}),{retain:true,qos:1})}
+      else m.subscribe([topic+'/state',topic+'/disp',topic+'/beat'],{qos:1});
+      linkStatus();
+    });
+    m.on('close',()=>{mqUp=upCount()>0;linkStatus()});
+    m.on('error',()=>{});
+    m.on('message',(t,buf)=>onMsg(t,buf));
   });
 }
-function mqSend(sub,obj,retain){if(mq&&mqUp)try{mq.publish(topic+'/'+sub,JSON.stringify(obj),{qos:1,retain:!!retain})}catch(e){}}
+function onMsg(t,buf){
+  let d;try{d=JSON.parse(buf.toString())}catch(e){return}
+  const k=t.slice(topic.length+1);
+  if(role==='display'){
+    if(k==='state'&&d&&d.status){
+      const at=+d.savedAt||0;if(at&&at<lastApplied)return; // older copy from a slower relay
+      if(at===lastApplied&&at)return;                       // same message from another relay
+      lastApplied=at;lastState=Date.now();applyRemote(d);linkStatus();
+    }
+  } else {
+    if(k==='state'&&!ctlAdopted){ctlAdopted=true;if(d&&d.status&&d.status!=='idle'&&(S.status==='idle'||S.status==='done')){adopt(d);renderControl()}}
+    if(k==='disp'){
+      if(d.online){lastDisp=Date.now();if(!paired){paired=true;ctlAdopted=true;setTimeout(broadcast,1500)}if(verifyCb){verifyCb(true);verifyCb=null}$('pairMsg').textContent='Paired with the child\'s phone.'}
+    }
+    if(k==='beat'){lastDisp=Date.now();if(!paired){paired=true;if(verifyCb){verifyCb(true);verifyCb=null}}}
+    linkStatus();renderControl();
+  }
+}
+function mqSend(sub,obj,retain){mqs.forEach(m=>{if(m.connected)try{m.publish(topic+'/'+sub,JSON.stringify(obj),{qos:1,retain:!!retain})}catch(e){}})}
 async function connectPeer(){
   ready=true;
   if(role==='display'){
